@@ -15,12 +15,13 @@ from openai.types.live.server_event import ServerEvent
 
 from reachy_mini import ReachyMini
 from reachy_mini_conversation_app.moves import MovementManager
+from reachy_mini_conversation_app.config import LIVE_MODEL
 from reachy_mini_conversation_app.memory import MemorySnapshot
 from reachy_mini_conversation_app.realtime import LiveConversation
 from reachy_mini_conversation_app.tools.types import ToolDependencies
 
 
-SESSION = {"id": "session_test", "expires_at": 1000, "model": "gpt-live-1", "status": "active"}
+SESSION = {"id": "session_test", "expires_at": 1000, "model": LIVE_MODEL, "status": "active"}
 EVENT_ADAPTER: TypeAdapter[ServerEvent] = TypeAdapter(ServerEvent)
 
 

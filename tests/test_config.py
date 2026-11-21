@@ -8,10 +8,10 @@ from reachy_mini_conversation_app import config
 @pytest.mark.parametrize(
     ("raw_value", "expected"),
     [
-        ("", "meridian"),
+        ("", "gleam"),
         ("quartz", "quartz"),
-        ("gleam", "gleam"),
-        ("unsupported", "meridian"),
+        ("meridian", "meridian"),
+        ("unsupported", "gleam"),
     ],
 )
 def test_get_default_voice(monkeypatch: pytest.MonkeyPatch, raw_value: str, expected: str) -> None:
