@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 LIVE_MODEL: Final = "gpt-live-1.1"
 DELEGATION_MODEL: Final = "gpt-6.2-sol"
 OPENAI_API_KEY_ENV: Final = "OPENAI_API_KEY"
+MEMORY_STORE_ENV: Final = "OPENAI_MEMORY_STORE_ID"
 OPENAI_VOICE_ENV: Final = "OPENAI_VOICE"
 APP_TIMEOUT_MINUTES_ENV: Final = "REACHY_MINI_APP_TIMEOUT_MINUTES"
 DEFAULT_APP_TIMEOUT_MINUTES: Final = 15.0
@@ -76,6 +77,7 @@ class Config:
     def __init__(self) -> None:
         """Load environment-backed runtime values."""
         self.OPENAI_API_KEY = os.getenv(OPENAI_API_KEY_ENV)
+        self.OPENAI_MEMORY_STORE_ID = os.getenv(MEMORY_STORE_ENV, "").strip()
         self.PROFILES_DIRECTORY = DEFAULT_PROFILES_DIRECTORY
         self.INSTANCE_PATH: Path | None = None
         self.REACHY_MINI_CUSTOM_PROFILE = LOCKED_PROFILE or os.getenv("REACHY_MINI_CUSTOM_PROFILE")
@@ -100,6 +102,7 @@ config = Config()
 def refresh_runtime_config_from_env() -> None:
     """Refresh values that may be changed through the settings UI."""
     config.OPENAI_API_KEY = os.getenv(OPENAI_API_KEY_ENV)
+    config.OPENAI_MEMORY_STORE_ID = os.getenv(MEMORY_STORE_ENV, "").strip()
     config.REACHY_MINI_CUSTOM_PROFILE = LOCKED_PROFILE or os.getenv("REACHY_MINI_CUSTOM_PROFILE")
 
 

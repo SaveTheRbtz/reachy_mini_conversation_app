@@ -1,17 +1,12 @@
 import logging
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
-from reachy_mini import ReachyMini
 import reachy_mini_conversation_app.config as config_mod
 import reachy_mini_conversation_app.prompts as prompts_mod
 import reachy_mini_conversation_app.profile_store as profile_store_mod
-from reachy_mini_conversation_app.moves import MovementManager
 from reachy_mini_conversation_app.config import DEFAULT_PROFILES_DIRECTORY, config
-from reachy_mini_conversation_app.memory import MemorySnapshot
-from reachy_mini_conversation_app.tools.types import ToolDependencies
 from reachy_mini_conversation_app.profile_store import write_profile, read_profile_from_directory
 
 
@@ -129,27 +124,6 @@ def test_session_greeting_prompt_uses_builtin_default_without_profile(
     monkeypatch.setattr(config, "REACHY_MINI_CUSTOM_PROFILE", None)
 
     assert prompts_mod.get_session_greeting_prompt() == prompts_mod.DEFAULT_GREETING_PROMPT
-
-
-def test_backend_memory_updates_without_changing_voice_instructions() -> None:
-    """Only backend instructions receive the current serialized household memory."""
-    dependencies = ToolDependencies(
-        reachy_mini=MagicMock(spec=ReachyMini),
-        movement_manager=MagicMock(spec=MovementManager),
-        memory=MemorySnapshot(memories=["Кто-то в семье любит книги о космосе."]),
-    )
-    instructions = prompts_mod.get_backend_instructions(dependencies)
-    assert "<shared_household_memory>" in instructions
-    serialized = instructions.split("<shared_household_memory>\n", 1)[1].split("\n</shared_household_memory>", 1)[0]
-    assert MemorySnapshot.model_validate_json(serialized) == dependencies.memory
-    voice_instructions = prompts_mod.get_session_instructions(())
-    assert "<shared_household_memory>" not in voice_instructions
-    assert "Кто-то в семье любит книги о космосе." not in voice_instructions
-
-    dependencies.memory = MemorySnapshot(memories=[])
-
-    assert "Кто-то в семье любит книги о космосе." not in prompts_mod.get_backend_instructions(dependencies)
-    assert prompts_mod.get_session_instructions(()) == voice_instructions
 
 
 @pytest.mark.parametrize("enabled", [(), ("camera", "move_head"), ("web_search", "manage_memory")])

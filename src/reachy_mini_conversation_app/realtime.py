@@ -5,7 +5,7 @@ import asyncio
 import logging
 from uuid import uuid4
 from typing import Final, Literal, TypeAlias
-from dataclasses import field, dataclass
+from dataclasses import field, replace, dataclass
 from collections.abc import Callable
 
 import soxr
@@ -28,6 +28,7 @@ from openai.types.live.session_config_param import SessionConfigParam
 from openai.types.live.responses_delegation_config_param import Tool
 
 from reachy_mini_conversation_app.config import LIVE_MODEL, DELEGATION_MODEL, config
+from reachy_mini_conversation_app.memory import HouseholdMemory
 from reachy_mini_conversation_app.prompts import (
     get_backend_instructions,
     get_session_instructions,
@@ -185,6 +186,9 @@ class LiveConversation:
         enabled_names = selected_tool_names(
             str(self.dependencies.instance_path) if self.dependencies.instance_path is not None else None
         )
+        store_id = config.OPENAI_MEMORY_STORE_ID
+        if not store_id:
+            enabled_names = [name for name in enabled_names if name != "manage_memory"]
         self._tools = {tool.name: tool for tool in get_function_tools(enabled_names)}
         backend_tools: list[Tool] = [
             {
@@ -224,7 +228,7 @@ class LiveConversation:
                 "responses": {
                     "model": DELEGATION_MODEL,
                     "reasoning": {"effort": "low"},
-                    "instructions": get_backend_instructions(self.dependencies),
+                    "instructions": get_backend_instructions(),
                     "parallel_tool_calls": False,
                     "tools": backend_tools,
                 },
@@ -238,6 +242,11 @@ class LiveConversation:
             ",".join(enabled_names),
         )
         async with AsyncOpenAI(api_key=api_key) as client:
+            memory = None
+            if store_id:
+                notes = client.with_options(timeout=10, max_retries=0).beta.agents.memory_stores.notes
+                memory = HouseholdMemory(notes, store_id)
+                self.dependencies = replace(self.dependencies, memory=memory)
             # LocalStream owns reconnects; a new transport needs a fresh Live session.
             async with client.live.connect(max_retries=0) as connection:
                 self._transport = connection
@@ -268,6 +277,9 @@ class LiveConversation:
                     async with asyncio.TaskGroup() as tasks:
                         tool_worker = tasks.create_task(self._run_tools())
                         microphone_sender = tasks.create_task(self._send_microphone(connection))
+                        importer = (
+                            tasks.create_task(memory.migrate(self.dependencies.instance_path)) if memory else None
+                        )
                         try:
                             async for event in connection:
                                 await self._handle_event(event)
@@ -278,6 +290,8 @@ class LiveConversation:
                         finally:
                             tool_worker.cancel()
                             microphone_sender.cancel()
+                            if importer is not None:
+                                importer.cancel()
                 finally:
                     if self._connection is not None and not self._closed.is_set():
                         logger.warning(
@@ -501,7 +515,6 @@ class LiveConversation:
                 connection = self._connection
                 if connection is None or self._closing:
                     continue
-                previous_memory = self.dependencies.memory.model_dump()
                 for call in batch.calls.values():
                     if call.call_id in self._handled_call_ids:
                         continue
@@ -552,20 +565,6 @@ class LiveConversation:
                         self._backend_busy = False
                         continue
                 self._pending_input = False
-                if self.dependencies.memory.model_dump() != previous_memory:
-                    event_id = str(uuid4())
-                    self._backend_commands.add(event_id)
-                    await connection.session.update(
-                        event_id=event_id,
-                        session={
-                            "delegation": {
-                                "type": "responses",
-                                "responses": {
-                                    "instructions": get_backend_instructions(self.dependencies),
-                                },
-                            },
-                        },
-                    )
                 event_id = str(uuid4())
                 self._backend_commands.add(event_id)
                 await connection.response.create(event_id=event_id)

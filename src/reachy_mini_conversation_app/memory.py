@@ -1,61 +1,69 @@
 import os
+import asyncio
+import hashlib
 import logging
 from pathlib import Path
+from dataclasses import field, dataclass
 
-from pydantic import Field, BaseModel, ConfigDict
+from openai import APIError
+from pydantic import BaseModel, ConfigDict
+from openai.resources.beta.agents.memory_stores.notes import AsyncNotes
 
 
 logger = logging.getLogger(__name__)
-
-MAX_MEMORY_BYTES = 32 * 1024
-MEMORY_FILENAME = "memory.json"
+MAX_LEGACY_BYTES = 32 * 1024
 
 
-class MemorySnapshot(BaseModel):
-    """Complete replacement snapshot of durable, non-sensitive shared household memories."""
+class _LegacySnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
 
-    model_config = ConfigDict(extra="forbid")
-
-    memories: list[str] = Field(
-        description=(
-            "Every retained household memory as a concise standalone statement; include the full replacement list, "
-            "not only memories changed by the latest user statement."
-        )
-    )
+    memories: list[str]
 
 
-def memory_path_for_instance(instance_path: str | Path | None = None) -> Path:
-    """Return the shared memory path for this app instance."""
-    if instance_path is not None:
-        return Path(instance_path).expanduser() / MEMORY_FILENAME
-    data_home = os.getenv("XDG_DATA_HOME")
-    data_root = Path(data_home).expanduser() if data_home else Path.home() / ".local" / "share"
-    return data_root / "reachy_mini_conversation_app" / MEMORY_FILENAME
+@dataclass(frozen=True)
+class HouseholdMemory:
+    """Access one household's OpenAI memory notes."""
 
+    notes: AsyncNotes
+    store_id: str
+    _import_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False, compare=False)
 
-def load_memory(instance_path: str | Path | None = None) -> MemorySnapshot:
-    """Load the shared household memory snapshot."""
-    path = memory_path_for_instance(instance_path)
-    try:
-        serialized = path.read_bytes()
-        if len(serialized) > MAX_MEMORY_BYTES:
-            raise ValueError(f"memory snapshot exceeds {MAX_MEMORY_BYTES} bytes")
-        return MemorySnapshot.model_validate_json(serialized)
-    except FileNotFoundError:
-        return MemorySnapshot(memories=[])
-    except (OSError, ValueError) as error:
-        logger.warning("Failed to load memory snapshot from %s: %s", path, error)
-        return MemorySnapshot(memories=[])
+    async def migrate(self, instance_path: str | Path | None) -> bool:
+        """Return whether every legacy note is verified and its local snapshot is retired."""
+        if instance_path is None:
+            data_root = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+            instance_path = data_root / "reachy_mini_conversation_app"
+        path = Path(instance_path).expanduser() / "memory.json"
+        async with self._import_lock:
+            try:
+                with path.open("rb") as source:
+                    original = source.read(MAX_LEGACY_BYTES + 1)
+                if len(original) > MAX_LEGACY_BYTES:
+                    logger.warning("Legacy memory exceeds %d bytes at %s", MAX_LEGACY_BYTES, path)
+                    return False
+                snapshot = _LegacySnapshot.model_validate_json(original)
+                if snapshot.memories:
+                    existing = {note.path: note.id async for note in self.notes.list(self.store_id)}
+                    for index, content in enumerate(snapshot.memories):
+                        digest = hashlib.sha256(content.encode()).hexdigest()
+                        note_path = f"reachy-import/{index}-{digest}.md"
+                        note_id = existing.get(note_path)
+                        if note_id is None:
+                            created = await self.notes.create(self.store_id, path=note_path, content=content)
+                            note_id = created.id
+                        verified = await self.notes.retrieve(note_id, store_id=self.store_id)
+                        if verified.path != note_path or verified.content != content:
+                            logger.warning("Hosted memory failed verification against %s", path)
+                            return False
 
-
-def save_memory(snapshot: MemorySnapshot, instance_path: str | Path | None = None) -> None:
-    """Atomically replace the shared household memory snapshot."""
-    serialized = f"{snapshot.model_dump_json(indent=2)}\n".encode()
-    if len(serialized) > MAX_MEMORY_BYTES:
-        raise ValueError(f"memory snapshot exceeds {MAX_MEMORY_BYTES} bytes")
-
-    path = memory_path_for_instance(instance_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
-    temporary_path.write_bytes(serialized)
-    temporary_path.replace(path)
+                if path.read_bytes() != original:
+                    logger.warning("Legacy memory changed during import at %s", path)
+                    return False
+                path.unlink()
+            except FileNotFoundError:
+                return True
+            except (APIError, OSError, ValueError) as error:
+                logger.warning("Household memory import pending at %s (%s)", path, type(error).__name__)
+                return False
+            logger.info("Migrated %d household memories to OpenAI", len(snapshot.memories))
+            return True

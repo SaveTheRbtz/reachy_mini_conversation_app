@@ -68,14 +68,28 @@ only until the app stops. The Reachy Mini app launcher saves UI keys for later r
 
 ## Memory and privacy
 
-Conversation audio, text, and requested camera images go to OpenAI. Saved memories
-stay on your machine and are sent to OpenAI as conversation context. Memory is
-shared across personalities.
+Conversation audio, text, and requested camera images go to OpenAI. To save household
+preferences across conversations, configure a dedicated OpenAI Agents API memory store.
+Personalities with the `manage_memory` tool can recall, save, correct, and forget its
+notes. The app fetches notes when needed and keeps their contents off the robot’s disk.
 
-Ask Reachy to remember, correct, or forget a preference. To erase all saved memory,
-stop the app and delete `memory.json` from its instance directory. For standalone
-runs, the default is `~/.local/share/reachy_mini_conversation_app/` (`XDG_DATA_HOME`
-overrides the data directory).
+Create a store once using the app’s OpenAI project key.
+
+```bash
+uv run --frozen python -c "from dotenv import load_dotenv; from openai import OpenAI; load_dotenv(); print(OpenAI().beta.agents.memory_stores.create(name='Reachy household').id)"
+```
+
+Set `OPENAI_MEMORY_STORE_ID` to the returned ID in the app’s `.env` and restart.
+Without a store ID, conversation works with household memory disabled.
+
+On the first configured run, the app imports each entry in the old `memory.json` into
+the store. It removes the local file after verifying every note. An interrupted import
+can resume on the next memory request or restart. The launcher uses the app instance
+directory. Standalone runs look in `~/.local/share/reachy_mini_conversation_app/`
+(`XDG_DATA_HOME` overrides the data directory).
+
+To erase saved notes, ask Reachy to forget them with memory enabled, or delete them
+in the project using the [OpenAI memory notes API](https://developers.openai.com/api/docs/guides/agents-api/sessions/memory-and-history#delete-a-note).
 
 ## Troubleshooting
 

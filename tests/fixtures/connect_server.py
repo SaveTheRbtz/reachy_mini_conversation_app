@@ -29,7 +29,6 @@ from reachy_mini_conversation_app.config import (
     set_instance_path,
     set_custom_profile,
 )
-from reachy_mini_conversation_app.memory import MemorySnapshot
 from reachy_mini_conversation_app.console import LocalStream
 from reachy_mini_conversation_app.realtime import PlaybackAudio, InputAudioFrame, LiveConversation
 from reachy_mini_conversation_app.personality import list_personalities
@@ -232,7 +231,6 @@ async def main() -> None:
         dependencies = ToolDependencies(
             reachy_mini=robot,
             movement_manager=create_autospec(MovementManager, instance=True),
-            memory=MemorySnapshot(memories=[]),
             instance_path=instance_path,
             camera_enabled=False,
         )

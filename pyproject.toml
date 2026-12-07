@@ -13,7 +13,7 @@ dependencies = [
     "connectrpc==0.12.1",
     "fastapi",
     "numpy",
-    "openai[realtime]>=3.13.0",
+    "openai[realtime]>=3.65.0",
     "openai-agents>=0.22.2",
     "pillow>=12.3.0",
     "protobuf-py==0.4.0",

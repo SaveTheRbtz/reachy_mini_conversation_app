@@ -10,11 +10,11 @@ flowchart TB
     App@{ label: "<span style='font-size:16px;font-weight:bold;'>Conversation App</span><br><span style='font-size:12px;color:#0277bd;'>One session owner + audio bridge</span>" }
     Live@{ label: "<span style='font-size:16px;font-weight:bold;'>OpenAI Live</span><br><span style='font-size:12px;color:#7b1fa2;'>Continuous voice conversation</span>" }
     Backend@{ label: "<span style='font-size:16px;font-weight:bold;'>Responses Backend</span><br><span style='font-size:12px;color:#7b1fa2;'>Tool selection and reasoning</span>" }
-    Tools@{ label: "<span style='font-size:16px;font-weight:bold;'>Typed Tool Layer</span><br><span style='font-size:12px;color:#f9a825;'>Robot functions + memory persistence</span>" }
+    Tools@{ label: "<span style='font-size:16px;font-weight:bold;'>Typed Tool Layer</span><br><span style='font-size:12px;color:#f9a825;'>Robot functions + household notes</span>" }
     Search@{ label: "<span style='font-size:16px;font-weight:bold;'>OpenAI Web Search</span><br><span style='font-size:12px;color:#7b1fa2;'>Hosted by the Responses backend</span>" }
     Profiles@{ label: "<span style='font-size:16px;font-weight:bold;'>Profile State</span><br><span style='font-size:12px;color:#6a1b9a;'>Personality prompt + enabled tools</span>" }
-    Context@{ label: "<span style='font-size:16px;font-weight:bold;'>Typed Run Context</span><br><span style='font-size:12px;color:#6a1b9a;'>ToolDependencies + MemorySnapshot</span>" }
-    Memory@{ label: "<span style='font-size:16px;font-weight:bold;'>Shared Household Memory</span><br><span style='font-size:12px;color:#6a1b9a;'>Atomic memory.json</span>" }
+    Context@{ label: "<span style='font-size:16px;font-weight:bold;'>Typed Run Context</span><br><span style='font-size:12px;color:#6a1b9a;'>Robot and tool dependencies</span>" }
+    Memory@{ label: "<span style='font-size:16px;font-weight:bold;'>OpenAI Memory Store</span><br><span style='font-size:12px;color:#6a1b9a;'>Shared household notes</span>" }
     UI@{ label: "<span style='font-size:16px;font-weight:bold;'>Optional Web UI</span><br><span style='font-size:12px;color:#0277bd;'>Settings and session status</span>" }
 
     User <--> Robot
@@ -27,9 +27,8 @@ flowchart TB
     Profiles --> App
     App -- owns --> Context
     Profiles -- voice instructions --> Live
-    Context -- reasoning instructions --> Backend
     Tools <-- typed reads and mutations --> Context
-    Memory <-- load and atomic persistence --> Context
+    Tools <-- read and edit notes --> Memory
     Tools --> Robot
     Robot -- camera frame --> Tools
     UI --> App
@@ -43,7 +42,7 @@ flowchart TB
     Robot:::hardwareStyle
     Profiles:::toolStyle
     Context:::toolStyle
-    Memory:::toolStyle
+    Memory:::aiStyle
     Tools:::toolStyle
     classDef userStyle fill:#e1f5fe,stroke:#01579b,stroke-width:3px
     classDef uiStyle fill:#b3e5fc,stroke:#0277bd,stroke-width:2px

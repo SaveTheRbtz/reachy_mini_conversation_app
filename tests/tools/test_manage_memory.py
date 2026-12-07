@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -6,116 +7,97 @@ import pytest
 from agents.tool_context import ToolContext
 
 from reachy_mini import ReachyMini
+from tests.support.memory import NoteService
 from reachy_mini_conversation_app.moves import MovementManager
-from reachy_mini_conversation_app.memory import MAX_MEMORY_BYTES, MemorySnapshot, load_memory, save_memory
+from reachy_mini_conversation_app.memory import HouseholdMemory
 from reachy_mini_conversation_app.tools.types import ToolDependencies
 from reachy_mini_conversation_app.tools.manage_memory import manage_memory
 
 
 @pytest.fixture
-def dependencies(tmp_path: Path) -> ToolDependencies:
-    """Keep tool state and durable storage local to each scenario."""
+def dependencies(tmp_path: Path, hosted_memory: HouseholdMemory) -> ToolDependencies:
+    """Bind the tool to a fresh app instance and household."""
     return ToolDependencies(
         reachy_mini=MagicMock(spec=ReachyMini),
         movement_manager=MagicMock(spec=MovementManager),
-        memory=MemorySnapshot(memories=[]),
+        memory=hosted_memory,
         instance_path=tmp_path,
     )
 
 
-def _tool_context(dependencies: ToolDependencies, arguments: str) -> ToolContext[ToolDependencies]:
-    return ToolContext(
-        dependencies,
-        tool_name="manage_memory",
-        tool_call_id="manage-memory-call",
-        tool_arguments=arguments,
+async def _invoke(
+    dependencies: ToolDependencies, *, call_id: str | None = None, **request: object
+) -> dict[str, object]:
+    arguments = json.dumps({"request": request}, ensure_ascii=False)
+    context = ToolContext(
+        dependencies, tool_name="manage_memory", tool_call_id=call_id or uuid4().hex, tool_arguments=arguments
     )
+    result = await manage_memory.on_invoke_tool(context, arguments)
+    assert isinstance(result, dict)
+    return result
 
 
 @pytest.mark.asyncio
-async def test_manage_memory_replaces_loaded_snapshot_and_persists(
-    tmp_path: Path, dependencies: ToolDependencies
+async def test_remember_recall_correct_and_forget_only_the_requested_note(
+    dependencies: ToolDependencies, note_service: NoteService, tmp_path: Path
 ) -> None:
-    """Persist a complete typed replacement supplied by the conversation backend."""
-    save_memory(MemorySnapshot(memories=["Любит книги о Земле."]), tmp_path)
-    current = load_memory(tmp_path)
-    replacement = MemorySnapshot(memories=["Любит книги о космосе."])
-    dependencies.memory = current
-    arguments = json.dumps({"replacement": replacement.model_dump()}, ensure_ascii=False)
-
-    result = await manage_memory.on_invoke_tool(_tool_context(dependencies, arguments), arguments)
-
-    assert result == {"status": "updated"}
-    assert dependencies.memory == replacement
-    assert load_memory(tmp_path) == replacement
-    assert not (tmp_path / "memory.json.tmp").exists()
+    """Exercise the public tool and protect a concurrent edit and an unrelated preference."""
+    await _invoke(dependencies, action="remember", content="Enjoys music.")
+    assert await _invoke(dependencies, action="remember", content="Любит шахматы.") == {"status": "updated"}
+    original = list(note_service.notes.values())[-1]
+    note_id, revision = original.id, original.revision
+    recalled = await _invoke(dependencies, action="recall")
+    assert recalled["next_after"] is None
+    recalled_notes = recalled["memories"]
+    assert isinstance(recalled_notes, list)
+    assert {"note_id": note_id, "revision": revision, "content": "Любит шахматы."} in recalled_notes
+    assert await _invoke(
+        dependencies, action="correct", note_id=note_id, revision=revision, content="Любит шахматы."
+    ) == {"status": "unchanged"}
+    assert await _invoke(dependencies, action="correct", note_id=note_id, revision=revision, content="Любит го.") == {
+        "status": "updated"
+    }
+    assert "error" in await _invoke(dependencies, action="forget", note_id=note_id, revision=revision)
+    assert note_service.notes[note_id].content == "Любит го."
+    assert await _invoke(
+        dependencies, action="forget", note_id=note_id, revision=note_service.notes[note_id].revision
+    ) == {"status": "updated"}
+    assert [note.content for note in note_service.notes.values()] == ["Enjoys music."]
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.asyncio
-async def test_manage_memory_reports_unchanged_snapshot_as_not_saved(
-    tmp_path: Path, dependencies: ToolDependencies
-) -> None:
-    """Never present an unchanged replacement as a successful update."""
-    original = MemorySnapshot(memories=["Любит шахматы."])
-    save_memory(original, tmp_path)
-    original_bytes = (tmp_path / "memory.json").read_bytes()
-    dependencies.memory = original
-    arguments = json.dumps({"replacement": original.model_dump()}, ensure_ascii=False)
-
-    result = await manage_memory.on_invoke_tool(_tool_context(dependencies, arguments), arguments)
-
-    assert result["status"] == "unchanged"
-    assert result["message"]
-    assert dependencies.memory is original
-    assert (tmp_path / "memory.json").read_bytes() == original_bytes
+async def test_recall_pages_through_all_notes(dependencies: ToolDependencies, note_service: NoteService) -> None:
+    """Allow the model to retrieve notes beyond the first page."""
+    for index in range(21):
+        await _invoke(dependencies, action="remember", content=f"Preference {index}")
+    first = await _invoke(dependencies, action="recall")
+    second = await _invoke(dependencies, action="recall", after=first["next_after"])
+    final_note = list(note_service.notes.values())[-1]
+    assert second == {
+        "memories": [{"note_id": final_note.id, "revision": final_note.revision, "content": "Preference 20"}],
+        "next_after": None,
+    }
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["oversized", "save"])
-async def test_manage_memory_failure_preserves_snapshot(
-    tmp_path: Path,
-    dependencies: ToolDependencies,
-    monkeypatch: pytest.MonkeyPatch,
-    failure: str,
+async def test_storage_failure_never_confirms_a_change(
+    tmp_path: Path, dependencies: ToolDependencies, note_service: NoteService, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Keep both memory copies unchanged when validation or persistence fails."""
-    original = MemorySnapshot(memories=["Любит шахматы."])
-    save_memory(original, tmp_path)
-    original_bytes = (tmp_path / "memory.json").read_bytes()
-    dependencies.memory = original
-    if failure == "oversized":
-        replacement = MemorySnapshot(memories=["x" * MAX_MEMORY_BYTES])
-    else:
-        replacement = MemorySnapshot(memories=["Любит го."])
-
-        def fail_replace(_temporary_path: Path, _target: Path) -> Path:
-            raise OSError("disk unavailable")
-
-        monkeypatch.setattr(Path, "replace", fail_replace)
-    arguments = json.dumps({"replacement": replacement.model_dump()}, ensure_ascii=False)
-
-    result = await manage_memory.on_invoke_tool(_tool_context(dependencies, arguments), arguments)
-
-    assert set(result) == {"error"}
-    assert result["error"]
-    assert dependencies.memory is original
-    assert dependencies.memory.memories == ["Любит шахматы."]
-    assert (tmp_path / "memory.json").read_bytes() == original_bytes
+    """Keep an unimported snapshot intact and its contents out of the log."""
+    (tmp_path / "memory.json").write_text('{"memories": "private legacy text"}')
+    result = await _invoke(dependencies, action="remember", content="Private preference.")
+    assert "error" in result
+    assert not note_service.notes
+    assert "private legacy text" not in caplog.text
+    assert (tmp_path / "memory.json").is_file()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("replacement", [{"memories": "not a list"}, {"memories": [], "unexpected": True}])
-async def test_manage_memory_rejects_invalid_replacement(
-    tmp_path: Path, replacement: dict[str, object], dependencies: ToolDependencies
+async def test_replayed_create_cannot_duplicate_a_note(
+    dependencies: ToolDependencies, note_service: NoteService
 ) -> None:
-    """Invalid tool arguments must leave household memory untouched."""
-    original = MemorySnapshot(memories=["Любит шахматы."])
-    save_memory(original, tmp_path)
-    dependencies.memory = original
-    arguments = json.dumps({"replacement": replacement})
-
-    result = await manage_memory.on_invoke_tool(_tool_context(dependencies, arguments), arguments)
-
-    assert isinstance(result, str) and "error" in result.casefold()
-    assert dependencies.memory is original
-    assert load_memory(tmp_path) == original
+    """Recover a repeated tool call without appending the same note twice."""
+    for _ in range(2):
+        await _invoke(dependencies, action="remember", content="Likes Go.", call_id="call_original")
+    assert [note.content for note in note_service.notes.values()] == ["Likes Go."]

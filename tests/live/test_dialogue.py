@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from tests.live.session import FIXTURES, REACHY_SAMPLE_RATE, live_session, wait_for_reply, wait_for_content
-from reachy_mini_conversation_app.memory import load_memory
+from tests.support.memory import NoteService
 
 
 pytestmark = [pytest.mark.live, pytest.mark.asyncio, pytest.mark.enable_socket]
@@ -95,7 +95,7 @@ async def test_hosted_search_returns_a_spoken_answer(tmp_path: Path) -> None:
         )
 
 
-async def test_memory_changes_persist_across_live_sessions(tmp_path: Path) -> None:
+async def test_memory_changes_persist_across_live_sessions(tmp_path: Path, live_notes: NoteService) -> None:
     """Execute memory updates through Live tools and recall them in a fresh session."""
     async with live_session(tmp_path) as conversation:
         await conversation.say(
@@ -104,10 +104,8 @@ async def test_memory_changes_persist_across_live_sessions(tmp_path: Path) -> No
         )
         await wait_for_content(
             conversation,
-            lambda text: bool(conversation.dependencies.memory.memories) and "space" in text,
+            lambda text: bool(live_notes.notes) and "space" in text,
         )
-        saved = conversation.dependencies.memory.model_copy(deep=True)
-    assert load_memory(tmp_path) == saved
     async with live_session(tmp_path) as conversation:
         await conversation.say("What kind of books does this household like? Answer from shared household memory.")
         await wait_for_content(conversation, lambda text: "space" in text)
@@ -117,9 +115,8 @@ async def test_memory_changes_persist_across_live_sessions(tmp_path: Path) -> No
         )
         await wait_for_content(
             conversation,
-            lambda text: not conversation.dependencies.memory.memories and len(text.strip()) > 10,
+            lambda text: not live_notes.notes and len(text.strip()) > 10,
         )
-    assert not load_memory(tmp_path).memories
 
 
 async def test_default_prompt_withholds_homework_answer_and_answers_facts_directly(tmp_path: Path) -> None:

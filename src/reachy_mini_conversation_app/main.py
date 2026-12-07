@@ -25,7 +25,6 @@ from reachy_mini_conversation_app.config import (
     resolve_app_timeout_minutes,
     refresh_runtime_config_from_env,
 )
-from reachy_mini_conversation_app.memory import load_memory
 from reachy_mini_conversation_app.console import LocalStream
 from reachy_mini_conversation_app.prompts import get_session_voice
 from reachy_mini_conversation_app.realtime import LiveConversation
@@ -119,18 +118,16 @@ def run(
     dependencies = ToolDependencies(
         reachy_mini=robot,
         movement_manager=movement_manager,
-        memory=load_memory(instance_path),
         instance_path=instance_path,
         camera_enabled=not args.no_camera,
     )
     output_sample_rate = robot.media.get_output_audio_samplerate()
     selected_voice = startup_settings.voice or get_session_voice(default=get_default_voice())
     logger.info(
-        "Conversation configuration: profile=%s voice=%s camera_enabled=%s memories=%d output_sample_rate=%d Hz",
+        "Conversation configuration: profile=%s voice=%s camera_enabled=%s output_sample_rate=%d Hz",
         config.REACHY_MINI_CUSTOM_PROFILE or "default",
         selected_voice,
         dependencies.camera_enabled,
-        len(dependencies.memory.memories),
         output_sample_rate,
     )
 

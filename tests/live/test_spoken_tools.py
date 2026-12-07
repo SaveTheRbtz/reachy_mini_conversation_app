@@ -8,10 +8,10 @@ from pydantic import BaseModel
 
 from reachy_mini.utils import create_head_pose
 from tests.live.session import FIXTURES, live_session, wait_for_reply, wait_for_content
+from tests.support.memory import NoteService
 from reachy_mini.motion.recorded_move import RecordedMoves
 import reachy_mini_conversation_app.tools.play_emotion as emotion_module
 from reachy_mini_conversation_app.config import DELEGATION_MODEL, config
-from reachy_mini_conversation_app.memory import load_memory
 from reachy_mini_conversation_app.profile_toolsets import write_profile_tool_override
 from reachy_mini_conversation_app.dance_emotion_moves import GotoQueueMove, DanceQueueMove, EmotionQueueMove
 
@@ -119,13 +119,12 @@ async def test_spoken_sleep_requests_shutdown(tmp_path: Path) -> None:
         sleep.assert_called_once_with()
 
 
-async def test_spoken_memory_request_persists_preference(tmp_path: Path) -> None:
+async def test_spoken_memory_request_persists_preference(tmp_path: Path, live_notes: NoteService) -> None:
     """Persist the household’s spoken preference for books about space."""
     async with live_session(tmp_path, FIXTURES / "remember.ogg") as conversation:
-        await wait_for_content(conversation, lambda text: bool(conversation.dependencies.memory.memories))
-        saved = conversation.dependencies.memory.model_copy(deep=True)
-    assert load_memory(tmp_path) == saved
-    assert any(word in saved.model_dump_json().casefold() for word in ("космос", "space"))
+        await wait_for_content(conversation, lambda text: bool(live_notes.notes))
+    saved = " ".join(note.content for note in live_notes.notes.values()).casefold()
+    assert "космос" in saved or "space" in saved
 
 
 async def test_spoken_search_uses_hosted_search(tmp_path: Path) -> None:

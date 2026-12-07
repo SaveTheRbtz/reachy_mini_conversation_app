@@ -12,7 +12,6 @@ import reachy_mini_conversation_app.main as main_module
 from reachy_mini_conversation_app import app_lifecycle
 from reachy_mini_conversation_app.moves import MovementManager
 from reachy_mini_conversation_app.config import config
-from reachy_mini_conversation_app.memory import MemorySnapshot
 from reachy_mini_conversation_app.console import LocalStream
 from reachy_mini_conversation_app.realtime import LiveConversation
 
@@ -39,9 +38,6 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> App:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("REACHY_MINI_CUSTOM_PROFILE", "curious_kids_ru")
     monkeypatch.setattr(config, "REACHY_MINI_CUSTOM_PROFILE", None)
-    monkeypatch.setattr(
-        main_module, "load_memory", lambda instance: MemorySnapshot(memories=["Private household memory"])
-    )
     monkeypatch.setattr(app_lifecycle, "wake_up_if_sleeping", MagicMock())
     monkeypatch.setattr(main_module, "MovementManager", lambda **kwargs: harness.movement)
     monkeypatch.setattr(main_module, "LiveConversation", harness.conversation)
@@ -59,20 +55,15 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> App:
 
 
 @pytest.mark.parametrize("no_camera", [False, True], ids=["camera-available", "camera-disabled"])
-def test_launch_configures_camera_without_capturing_frames(
-    app: App, caplog: pytest.LogCaptureFixture, no_camera: bool
-) -> None:
-    """The camera tool receives its permission without exposing images or memory at startup."""
-    with caplog.at_level(logging.INFO, logger=main_module.__name__):
-        main_module.run(argparse.Namespace(debug=False, no_camera=no_camera, ui=False), robot=app.robot)
+def test_launch_configures_camera_without_capturing_frames(app: App, no_camera: bool) -> None:
+    """Give the camera tool its permission without capturing an image at startup."""
+    main_module.run(argparse.Namespace(debug=False, no_camera=no_camera, ui=False), robot=app.robot)
 
     dependencies = app.conversation.call_args.args[0]
     assert dependencies.camera_enabled is (not no_camera)
-    assert dependencies.memory.memories == ["Private household memory"]
     app.stream.launch.assert_called_once_with()
     app.robot.media.get_frame.assert_not_called()
     app.robot.media.get_frame_jpeg.assert_not_called()
-    assert "Private household memory" not in caplog.text
 
 
 @pytest.mark.parametrize(

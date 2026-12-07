@@ -1,11 +1,13 @@
 import base64
 import asyncio
 import logging
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 
+from tests.support.memory import NoteService
 from tests.support.realtime import (
     SESSION,
     LiveTransport,
@@ -16,7 +18,8 @@ from tests.support.realtime import (
     make_conversation,
 )
 import reachy_mini_conversation_app.realtime as realtime_module
-from reachy_mini_conversation_app.config import LIVE_MODEL, DELEGATION_MODEL
+from reachy_mini_conversation_app.config import LIVE_MODEL, DELEGATION_MODEL, config
+from reachy_mini_conversation_app.memory import HouseholdMemory
 from reachy_mini_conversation_app.realtime import OPENAI_SAMPLE_RATE, LiveConversation
 
 
@@ -204,3 +207,35 @@ async def test_startup_wires_current_models_audio_and_selected_tools(
         assert [tool.get("name") for tool in tools if tool["type"] == "function"] == ["head_tracking"]
         assert ({"type": "web_search"} in tools) is search_enabled
         assert ("- web_search:" in session["instructions"]) is search_enabled
+
+
+@pytest.mark.parametrize("configured", [False, True])
+async def test_store_configuration_controls_import_and_memory_tool_access(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    live_transport: LiveTransport,
+    hosted_memory: HouseholdMemory,
+    note_service: NoteService,
+    configured: bool,
+) -> None:
+    """Import existing preferences only into a configured store and keep them out of session instructions."""
+    path = tmp_path / "memory.json"
+    path.write_text('{"memories":["private preference"]}')
+    monkeypatch.setattr(config, "OPENAI_MEMORY_STORE_ID", hosted_memory.store_id if configured else "")
+    monkeypatch.setattr(realtime_module, "selected_tool_names", lambda _: ["manage_memory"])
+    monkeypatch.setattr(realtime_module, "HouseholdMemory", lambda notes, store_id: hosted_memory)
+    conversation = make_conversation()
+    conversation.dependencies.instance_path = tmp_path
+    async with running_task(conversation.start_up()):
+        await live_transport.send_event(event("session.started", session=SESSION))
+        await eventually(lambda: conversation.connected)
+        session = live_transport.session.start.await_args.kwargs["session"]
+        backend = session["delegation"]["responses"]
+        assert [tool["name"] for tool in backend["tools"]] == (["manage_memory"] if configured else [])
+        assert "private preference" not in backend["instructions"]
+        if configured:
+            await eventually(lambda: not path.exists())
+            assert [note.content for note in note_service.notes.values()] == ["private preference"]
+        else:
+            assert path.exists()
+            assert not note_service.notes

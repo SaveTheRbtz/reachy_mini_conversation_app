@@ -12,7 +12,6 @@ from tests.support.realtime import (
     backend_event,
     tool_call_event,
 )
-from reachy_mini_conversation_app.memory import MemorySnapshot
 from reachy_mini_conversation_app.realtime import LiveConversation
 
 
@@ -158,43 +157,6 @@ async def test_typed_input_waits_for_dequeued_tool_result_before_continuation(
     live_transport.response.create.assert_awaited_once()
     submitted = [entry.kwargs["item"] for entry in live_transport.response.item.create.await_args_list]
     assert [item["type"] for item in submitted] == ["message", "message", "function_call_output"]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("changed", [False, True])
-async def test_memory_changes_refresh_backend_before_continuation(
-    changed: bool,
-    conversation: LiveConversation,
-    live_transport: LiveTransport,
-    registered_tools: dict[str, FunctionTool],
-) -> None:
-    """Send updated memory before continuing, with no update for unchanged snapshots."""
-
-    async def remember(context: object, arguments: str) -> dict[str, str]:
-        if changed:
-            conversation.dependencies.memory = MemorySnapshot(memories=["We enjoy astronomy."])
-        return {"status": "updated" if changed else "unchanged"}
-
-    def continue_backend(**kwargs: object) -> None:
-        live_transport.response.item.create.assert_awaited_once()
-        assert live_transport.session.update.await_count == int(changed)
-        if changed:
-            instructions = live_transport.session.update.await_args.kwargs["session"]["delegation"]["responses"][
-                "instructions"
-            ]
-            assert "We enjoy astronomy." in instructions
-
-    registered_tools["manage_memory"].on_invoke_tool = remember
-    live_transport.response.create.side_effect = continue_backend
-    await live_transport.send_event(
-        backend_event("response.created", sequence_number=0, response=response("in_progress"))
-    )
-    await live_transport.send_event(tool_call_event("manage_memory", "remember"))
-    await live_transport.send_event(
-        backend_event("response.completed", sequence_number=2, response=response("completed"))
-    )
-    await asyncio.wait_for(conversation._tool_batches.join(), timeout=1)
-    live_transport.response.create.assert_awaited_once()
 
 
 @pytest.mark.asyncio

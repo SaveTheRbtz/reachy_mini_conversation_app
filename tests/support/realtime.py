@@ -16,7 +16,6 @@ from openai.types.live.server_event import ServerEvent
 from reachy_mini import ReachyMini
 from reachy_mini_conversation_app.moves import MovementManager
 from reachy_mini_conversation_app.config import LIVE_MODEL
-from reachy_mini_conversation_app.memory import MemorySnapshot
 from reachy_mini_conversation_app.realtime import LiveConversation
 from reachy_mini_conversation_app.tools.types import ToolDependencies
 
@@ -100,7 +99,6 @@ def make_conversation(output_rate: int = 24_000, voice: str = "gleam") -> LiveCo
     dependencies = ToolDependencies(
         reachy_mini=MagicMock(spec=ReachyMini),
         movement_manager=MagicMock(spec=MovementManager),
-        memory=MemorySnapshot(memories=[]),
     )
     return LiveConversation(dependencies, voice=voice, output_sample_rate=output_rate)
 

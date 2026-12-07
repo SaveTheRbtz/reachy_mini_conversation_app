@@ -15,7 +15,6 @@ from openai.types.live.server_event import ServerEvent
 from reachy_mini import ReachyMini
 from reachy_mini_conversation_app.moves import MovementManager
 from reachy_mini_conversation_app.config import get_default_voice
-from reachy_mini_conversation_app.memory import load_memory
 from reachy_mini_conversation_app.realtime import OPENAI_SAMPLE_RATE, LiveConversation
 from reachy_mini_conversation_app.tools.types import SleepCallback, ToolDependencies
 
@@ -119,7 +118,6 @@ async def live_session(
     dependencies = ToolDependencies(
         reachy_mini=robot,
         movement_manager=MagicMock(spec=MovementManager),
-        memory=load_memory(tmp_path),
         instance_path=tmp_path,
         go_to_sleep=go_to_sleep,
     )

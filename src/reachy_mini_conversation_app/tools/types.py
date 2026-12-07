@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from reachy_mini import ReachyMini
 from reachy_mini_conversation_app.moves import MovementManager
-from reachy_mini_conversation_app.memory import MemorySnapshot
+from reachy_mini_conversation_app.memory import HouseholdMemory
 
 
 ToolResult = dict[str, object]
@@ -24,7 +24,7 @@ class ToolDependencies:
 
     reachy_mini: ReachyMini
     movement_manager: MovementManager
-    memory: MemorySnapshot
+    memory: HouseholdMemory | None = None
     instance_path: str | Path | None = None
     camera_enabled: bool = True
     motion_duration_s: float = 1.0
