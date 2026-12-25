@@ -9,7 +9,7 @@ from dotenv import find_dotenv, load_dotenv
 
 logger = logging.getLogger(__name__)
 
-LIVE_MODEL: Final = "gpt-live-1.1"
+LIVE_MODEL: Final = "gpt-live-1.2"
 DELEGATION_MODEL: Final = "gpt-6.2-sol"
 OPENAI_API_KEY_ENV: Final = "OPENAI_API_KEY"
 MEMORY_STORE_ENV: Final = "OPENAI_MEMORY_STORE_ID"
