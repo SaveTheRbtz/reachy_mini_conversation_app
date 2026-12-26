@@ -11,6 +11,7 @@ on:
       - "package*.json"
       - "vite.config.ts"
       - "hatch_build.py"
+      - ".github/actions/install-sdk-deps/**"
       - ".github/workflows/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -27,21 +28,17 @@ concurrency:
 jobs:
   tests:
     name: pytest
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
 
     steps:
-      - name: Install system dependencies
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9  # v1.6.3
-        with:
-          packages: libcairo2-dev libgirepository1.0-dev gir1.2-gst-plugins-base-1.0
-          version: 1.0
-
       # Checkout & toolchain
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
         with:
           persist-credentials: false
           lfs: true
+
+      - uses: ./.github/actions/install-sdk-deps
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
         with:
